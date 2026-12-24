@@ -40,6 +40,8 @@ impl IdentifierTracker {
     pub fn new_unused_identifier(self: &mut Self, desired_identifier: &str) -> String {
         match self.desired_identifier_availability.get(desired_identifier) {
             Some(true) => {
+                self.update_desired_identifier_availability(desired_identifier);
+                self.tracker.add(desired_identifier);
                 return desired_identifier.into();
             }
             _ => {}
@@ -53,6 +55,7 @@ impl IdentifierTracker {
 
         // Record the fact that we used this identifier, so we won't try to reuse it if this
         // function is called again.
+        self.update_desired_identifier_availability(&unused_identifier);
         self.tracker.add(&unused_identifier);
 
         unused_identifier
@@ -66,5 +69,57 @@ impl IdentifierTracker {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_common::DUMMY_SP;
+
+    use super::*;
+
+    fn ident(name: &str) -> Ident {
+        Ident::new_no_ctxt(name.into(), DUMMY_SP)
+    }
+
+    #[test]
+    fn does_not_collide_with_allocated_desired_identifier() {
+        let mut tracker = IdentifierTracker::new(vec!["$", "D"]);
+        for name in ["$", "A", "B", "C"] {
+            tracker.add_ident(&ident(name));
+        }
+
+        let dictionary = tracker.new_unused_identifier("D");
+        let helper = tracker.new_unused_identifier("$");
+
+        assert_eq!(dictionary, "D");
+        assert_eq!(helper, "E");
+        assert_ne!(dictionary, helper);
+    }
+
+    #[test]
+    fn does_not_return_same_desired_identifier_twice() {
+        let mut tracker = IdentifierTracker::new(vec!["D"]);
+
+        let first = tracker.new_unused_identifier("D");
+        let second = tracker.new_unused_identifier("D");
+
+        assert_eq!(first, "D");
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn generated_identifier_marks_matching_desired_identifier_unavailable() {
+        let mut tracker = IdentifierTracker::new(vec!["$", "D"]);
+        tracker.add_ident(&ident("D"));
+        for ch in ('A'..='Z').chain('a'..='z') {
+            tracker.add_ident(&ident(&ch.to_string()));
+        }
+
+        let dictionary = tracker.new_unused_identifier("D");
+        let helper = tracker.new_unused_identifier("$");
+
+        assert_eq!(dictionary, "$");
+        assert_ne!(dictionary, helper);
     }
 }
